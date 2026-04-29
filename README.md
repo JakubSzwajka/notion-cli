@@ -1,5 +1,8 @@
 # notion-cli
 
+> 🚨 AI SLOP ALERT
+> This project was generated with heavy AI assistance. Treat it like useful machinery, not sacred scripture.
+
 A small, reliable Notion CLI for agents and humans.
 
 `notion-cli` is boring infrastructure for Lucy-style agents: predictable auth, stable JSON output, and a narrow set of Notion read/comment operations that are easy to script.
