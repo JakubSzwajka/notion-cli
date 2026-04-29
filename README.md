@@ -2,22 +2,18 @@
 
 A small, reliable Notion CLI for agents and humans.
 
-Goal: replace flaky generic Notion CLIs with a boring tool that exposes the Notion operations Lucy actually needs, with stable JSON output and predictable auth.
+`notion-cli` is boring infrastructure for Lucy-style agents: predictable auth, stable JSON output, and a narrow set of Notion read/comment operations that are easy to script.
 
 ## Why
 
-Existing CLIs are too leaky:
+Existing Notion CLIs are often too leaky for agent workflows:
 
 - auth state can disagree with command auth
-- output is inconsistent for agent usage
+- output is inconsistent for programmatic use
 - workspace/task workflows require too much prompt glue
 - remote MCP is useful, but too black-boxy as the foundation
 
-This project should be boring infrastructure. No clever raccoon architecture.
-
-## Product shape
-
-Build a CLI first, with a clean internal Notion interface underneath. Later, expose the same core through MCP if useful.
+This project builds the CLI first, with a clean internal Notion interface underneath. Later, the same core can be exposed through MCP if useful.
 
 ```text
 Notion auth/client layer
@@ -29,122 +25,103 @@ CLI commands
 MCP server wrapper
 ```
 
-The prompt/agent layer should map higher-level concepts like `Tasks`, `Projects`, statuses, owners, PR URLs, and blockers onto this CLI. The CLI itself should stay generic enough to operate on Notion pages/databases without hardcoding one workspace too deeply.
+The prompt/agent layer should map higher-level concepts like `Tasks`, `Projects`, statuses, owners, PR URLs, and blockers onto this CLI. The CLI itself stays generic: pages, databases, users, search, and comments.
 
-## Auth requirement
+## Requirements
 
-Preferred auth: browser OAuth through Notion/Google account, so the agent can authenticate with its own Notion account after being invited to the workspace.
+- Node.js >= 20
+- A Notion integration/API token with access to the pages/databases you want to inspect
 
-Important distinction:
+## Install and development
 
-- Notion API itself uses Notion integration OAuth / bearer tokens.
-- The user may sign into Notion using Google during the browser flow.
-- We want an OAuth flow where the resulting token belongs to the agent's Notion user/workspace access, not Kuba's personal shell env.
-
-Minimum acceptable v1 auth:
+This package is currently private/local.
 
 ```bash
-notion-cli auth login
+npm install
+npm run dev -- --help
+npm run build
+npm run start -- --help
+```
+
+Useful scripts:
+
+```bash
+npm run dev -- <command>   # run from TypeScript sources
+npm run build              # build dist/cli.js
+npm run start -- <command> # run built CLI
+npm run typecheck          # TypeScript check
+npm test                   # Vitest suite
+npm run test:smoke        # opt-in credential-aware integration smoke checks
+npm run help               # top-level help
+```
+
+After `npm run build`, the package bin is `notion-cli` at `./dist/cli.js`.
+
+## Auth model
+
+### v1 implementation
+
+v1 auth is intentionally simple: provide a Notion API token through `auth login`, stdin, or `NOTION_API_TOKEN`.
+
+```bash
+notion-cli auth login --token ntn_...
+printf '%s' "$NOTION_TOKEN" | notion-cli auth login
 notion-cli auth status
 notion-cli auth logout
 ```
 
-Token storage:
+Saved tokens are written to:
 
 ```text
-~/.config/lucy-notion-cli/token.json
+${XDG_CONFIG_HOME:-~/.config}/lucy-notion-cli/token.json
 ```
 
-Auth must never silently prefer stale env vars over saved OAuth state. If env override exists, commands should print that fact clearly.
+On Unix-like systems the config directory/file are written with private permissions where supported.
 
-Optional fallback:
+### Auth precedence
+
+1. `NOTION_API_TOKEN` environment variable
+2. saved token file
+3. missing auth
+
+If `NOTION_API_TOKEN` is set, it visibly overrides any saved token. `auth status` reports `envOverridesSaved`, and `auth login`/`auth logout` warn when the env token remains active.
 
 ```bash
-NOTION_API_TOKEN=ntn_... notion-cli ...
+NOTION_API_TOKEN=ntn_... notion-cli user me
+notion-cli auth status --json
 ```
 
-But OAuth should be the default path.
+### OAuth product intent
 
-## Core commands
+The original product intent is browser OAuth by default, so an agent can authenticate with its own Notion account after being invited to a workspace. That is post-v1. v1 ships token-input login plus env fallback, while keeping the auth storage abstraction compatible with future OAuth tokens.
 
-### Search
+## Global flags
+
+Global flags are accepted at the top level and apply to every command:
 
 ```bash
-notion-cli search "query"
-notion-cli search "query" --json
-notion-cli search "query" --type page
-notion-cli search "query" --type database
+notion-cli --json search "Tasks"
+notion-cli --raw db query <database-id>
+notion-cli --debug user me
 ```
 
-Needs to return stable IDs, titles, URLs, object type, and enough parent info to disambiguate.
+- `--json` emits a stable success/error envelope.
+- `--raw` emits a JSON envelope that includes the raw Notion API payload where supported.
+- `--debug` writes redacted debug events to stderr.
+- Default output is human-readable and concise.
 
-### Pages
+## JSON contract
 
-```bash
-notion-cli page get <page-id|url|title> --json
-notion-cli page read <page-id|url|title>
-notion-cli page create --title "Title" --parent <page-id|database-id> --content file.md
-notion-cli page update <page-id|url> --title "New title"
-notion-cli page append <page-id|url> --content "markdown/plain text"
-notion-cli page replace <page-id|url> --content file.md
-notion-cli page archive <page-id|url>
+Success output uses:
+
+```json
+{
+  "ok": true,
+  "data": {}
+}
 ```
 
-Required behavior:
-
-- resolve by URL, UUID, or title search
-- refuse ambiguous title matches unless `--pick` or exact ID is provided
-- support `--json` everywhere
-- readable markdown-ish output for `page read`
-
-### Databases
-
-```bash
-notion-cli db list --json
-notion-cli db schema <database-id|name> --json
-notion-cli db query <database-id|name> --json
-notion-cli db query <database-id|name> --filter filter.json --sort sort.json --json
-notion-cli db create-page <database-id|name> --title "Title" --prop "Status=Open" --json
-```
-
-Required behavior:
-
-- expose property schema clearly
-- normalize Notion property values into agent-friendly JSON
-- preserve raw Notion response behind `--raw` for debugging
-
-### Comments
-
-```bash
-notion-cli comment list <page-id|url> --json
-notion-cli comment create <page-id|url> --text "Looks good"
-notion-cli comment resolve <comment-id>
-```
-
-If Notion API cannot resolve comments directly, document the limitation instead of pretending.
-
-### Users
-
-```bash
-notion-cli user me --json
-notion-cli user list --json
-```
-
-Useful for proving which account authenticated and debugging workspace access.
-
-## Output contract
-
-Every command should support:
-
-```bash
---json
---raw
---debug
-```
-
-Default human output can be pretty, but JSON must be stable and boring.
-
-Error format for `--json`:
+Error output with `--json` or `--raw` uses:
 
 ```json
 {
@@ -157,60 +134,152 @@ Error format for `--json`:
 }
 ```
 
-Success format can be command-specific, but should include:
+Token values in normal/debug output are redacted.
+
+## v1 commands
+
+Use `npm run dev --` before these examples while developing from source, or `npm run start --` after building.
+
+### Auth
+
+```bash
+notion-cli auth status
+notion-cli auth status --json
+notion-cli auth login --token ntn_...
+printf '%s' "ntn_..." | notion-cli auth login
+notion-cli auth logout
+```
+
+### Users
+
+```bash
+notion-cli user me
+notion-cli user me --json
+notion-cli user list --json
+```
+
+Useful for proving which Notion account/integration is active and debugging workspace access.
+
+### Search
+
+```bash
+notion-cli search "roadmap"
+notion-cli search "roadmap" --type page
+notion-cli search "Tasks" --type database --json
+```
+
+Search returns normalized page/database items with stable IDs, titles, URLs, object type, and parent info.
+
+### Databases
+
+```bash
+notion-cli db list
+notion-cli db list --json
+notion-cli db schema <database-id-or-url-or-name> --json
+notion-cli db query <database-id-or-url-or-name> --json
+notion-cli db query <database-id-or-url-or-name> --filter filter.json --sort sort.json --json
+notion-cli db query <database-id-or-url-or-name> --filter filter.json --sorts sorts.json --raw
+```
+
+`--filter` must point to a JSON object matching Notion's database filter shape.
+
+`--sort` accepts either one sort object or an array of sort objects. `--sorts` accepts the same file shape and is an explicit plural alias.
+
+Example `filter.json`:
 
 ```json
 {
-  "ok": true,
-  "data": {}
+  "property": "Status",
+  "status": {
+    "equals": "Open"
+  }
 }
 ```
 
-## Agent ergonomics
+Example `sorts.json`:
 
-The CLI should optimize for agent usage:
+```json
+[
+  {
+    "property": "Updated",
+    "direction": "descending"
+  }
+]
+```
 
-- deterministic output
-- no interactive prompts unless explicitly requested
-- `--pick` for interactive disambiguation in human mode only
-- helpful exit codes
-- concise errors
-- command examples in `--help`
-- no hidden auth precedence nonsense
+### Pages
 
-## Implementation preference
+```bash
+notion-cli page get <page-id-or-url-or-title>
+notion-cli page get <page-id-or-url-or-title> --json
+notion-cli page read <page-id-or-url-or-title>
+notion-cli page read <page-id-or-url-or-title> --json
+```
 
-Likely stack:
+Page refs may be UUIDs, Notion URLs, or titles resolved through search. Ambiguous title matches fail instead of guessing.
 
-- TypeScript
-- Bun or Node
-- `@notionhq/client` for official API operations
-- OAuth library if implementing public integration login
-- `zod` for config and output validation
-- test fixtures for Notion responses
+`page read` renders common blocks as markdown-ish text. v1 reads child blocks to max child depth 1 and uses placeholders for unsupported block types.
 
-Potential complication: Notion user OAuth may require registering a public integration and maintaining OAuth client credentials. If that gets annoying, start with API token fallback but keep the auth abstraction designed for OAuth.
+### Comments
 
-## v1 milestone
+```bash
+notion-cli comment list <page-id-or-url-or-title>
+notion-cli comment list <page-id-or-url-or-title> --json
+notion-cli comment create <page-id-or-url-or-title> --text "Looks good"
+notion-cli comment resolve <comment-id> --json
+```
 
-Ship the smallest useful thing:
+`comment resolve` is intentionally unsupported in v1. The public Notion API does not provide a direct way to resolve comments by ID, so the command returns an `unsupported_operation` error instead of pretending to work.
 
-1. `auth status/logout` plus token config model
-2. env token fallback with explicit warning
-3. `user me`
-4. `search`
-5. `db list/schema/query`
-6. `page get/read`
-7. `comment list/create`
+## Limitations and v1 scope
 
-After that, add create/update/archive flows.
+Implemented in v1:
 
-## Non-goals
+- `auth status/login/logout`
+- env token fallback via `NOTION_API_TOKEN`
+- global `--json`, `--raw`, `--debug`
+- `user me`, `user list`
+- `search <query> --type page|database`
+- `db list`, `db schema`, `db query` with JSON `--filter`, `--sort`, and `--sorts` files
+- `page get`, `page read`
+- `comment list`, `comment create`
+- documented unsupported `comment resolve`
 
-- Full Notion clone
-- Fancy TUI
-- Silent fuzzy behavior
-- MCP-first design
-- Workspace-specific task semantics in the low-level CLI
+Not in v1 / post-v1 roadmap:
 
-Task/project semantics belong in prompts or a thin Lucy PM wrapper above this CLI.
+- browser OAuth as the default login flow
+- page create/update/append/replace/archive
+- database page creation/mutations
+- interactive `--pick` disambiguation
+- MCP server wrapper
+- workspace-specific task/project semantics in the low-level CLI
+
+Those mutation and MCP features remain product shape, not current CLI behavior.
+
+## Validation
+
+Run the automated checks before shipping changes:
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+Normal automated checks do not require Notion credentials. Integration smoke checks are opt-in and skip cleanly when neither `NOTION_API_TOKEN` nor a saved token exists:
+
+```bash
+npm run test:smoke
+```
+
+The smoke script runs the TypeScript source CLI via local `tsx` (so run `npm install` first; no build is required). It always checks `auth status`, then only when credentials are available runs read-only commands: `user me` and `search`. Set `NOTION_SMOKE_SEARCH_QUERY` to override the default benign search query (`smoke`). It never performs writes, comments, or database/page mutations.
+
+You can also inspect command help without credentials:
+
+```bash
+npm run dev -- --help
+npm run dev -- auth --help
+npm run dev -- db query --help
+npm run dev -- page --help
+npm run dev -- comment --help
+```

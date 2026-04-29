@@ -1,0 +1,43 @@
+{
+  "name": "notion-cli",
+  "version": "0.1.0",
+  "description": "A small, reliable Notion CLI for agents and humans.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "notion-cli": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/cli.js",
+    "help": "tsx src/cli.ts --help",
+    "test:smoke": "tsx scripts/smoke.ts"
+  },
+  "keywords": [
+    "notion",
+    "cli"
+  ],
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@notionhq/client": "^5.20.0",
+    "commander": "^14.0.2",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "tsup": "^8.5.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.14"
+  }
+}
