@@ -1,0 +1,35 @@
+VERDICT: FEASIBLE WITH CONCERNS
+
+What works:
+- The codebase is essentially greenfield: there is no `package.json`, `tsconfig.json`, `src/`, or tests, matching the PRD's implementation premise that no CLI/package/client/test stack exists yet — docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:4
+- The proposed product architecture matches the README: auth/client layer below a domain interface below CLI commands, with MCP explicitly later/optional — README.md:20, README.md:22
+- The v1 command cut mostly tracks the README v1 milestone: auth status/logout/token config, env fallback, user me, search, db list/schema/query, page get/read, and comment list/create — README.md:194, README.md:198
+- The task graph has a mostly sane dependency spine: bootstrap before framework, framework before auth, auth before Notion client, then commands, then docs/smoke checks — docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:5, docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:10, docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:15, docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:20
+- The PRD correctly preserves the README's stable JSON error contract and raw/debug requirements — README.md:135, README.md:147, docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:21
+
+Problems found:
+- [P1] None found — the PRD is feasible to start because this is a four-file greenfield repo with no existing architecture rules or implementation constraints to violate; current repo files are `README.md`, `prd.md`, `tasks.md`, and `log.md`, while Architecture Rules are not defined — docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:52
+- [P2] Auth scope is still contradictory: README says OAuth should be the default path and includes `auth login` as minimum acceptable v1 auth, but the PRD downgrades login to “if OAuth/token input can be supported safely” and pushes full browser OAuth polish out of scope. This will cause rework unless v1 explicitly chooses either token-paste login or real Notion OAuth with required client credentials/redirect flow — README.md:44, README.md:66, docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:13, docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:45
+- [P2] Output flag coverage is inconsistent: README says every command should support `--json`, `--raw`, and `--debug`, and page commands support `--json` everywhere; PRD marks page/comment JSON as optional-ish (`--json?`), while tasks omit JSON for `page read` and `comment create`. Agents will depend on this contract, so optional JSON here is a spec bug — README.md:97, README.md:137, docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:19, docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:38, docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:43
+- [P2] Dependency ordering misses a shared “reference resolution” task. T6 and T7 both require UUID/URL/title/name resolution and ambiguity refusal, but that logic is not isolated before database/page/comment commands; implementing it separately inside each command will duplicate behavior and destabilize errors — docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:33, docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:38, docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:38
+- [P3] The PRD’s “repository currently only contains a product README” claim is stale: the repo now also contains the active task folder files. Not a blocker, but it matters for file-count/checkpoint expectations and future review diffs — docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:4
+- [P3] The repo is not currently a git repository, while the PRD notes “Branch: TBD.” If this project is expected to be versioned/reviewed normally, initialization/branching needs to be decided before implementation starts producing files — docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:53
+- [P3] README lists post-v1 mutation commands (`page create/update/append/replace/archive`, `db create-page`, `comment resolve`) near core commands, while the v1 milestone excludes them. The PRD mostly scopes them out, but README update work must make the v1/non-v1 boundary impossible to misread — README.md:86, README.md:107, README.md:121, README.md:206
+
+Missing from PRD:
+- Exact v1 auth UX: token paste, env-only, OAuth device/browser flow, required Notion integration credentials, redirect URI, and what `auth login` writes to disk — README.md:36, README.md:40, README.md:192
+- Runtime/package decisions: Node vs Bun, ESM/CJS, bin build strategy, minimum Node version, package manager, and whether the executable is compiled or run through tsx/ts-node — docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:8
+- Notion API versioning, pagination policy, rate-limit/retry behavior, and normalized handling of SDK/API errors — docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:14
+- Token-file security details: permissions, atomic writes, redaction guarantees, XDG_CONFIG_HOME behavior, and cross-platform path handling beyond the hardcoded macOS/Linux-style path — docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:11
+- Concrete JSON schemas for normalized users/search/database/page/block/comment outputs and explicit exit-code mapping; “stable” is stated but not specified enough for tests — docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:22, docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:42
+- Page-read rendering scope: supported block types, child-block recursion depth, unsupported-block placeholders, and pagination behavior — docs/tasks/active/2026-04-29-notion-cli-v1/tasks.md:38
+- Test stack and mocking strategy: runner, fixture layout, temp config home strategy, stdout/stderr capture, and whether CLI tests execute the built binary or handlers directly — docs/tasks/active/2026-04-29-notion-cli-v1/prd.md:27
+
+Suggested changes:
+- Update `prd.md` to explicitly choose the v1 `auth login` mechanism. If OAuth is not being implemented now, say “v1 login is token input only; OAuth-compatible storage abstraction is retained; browser OAuth is post-v1.”
+- Add a task between T3 and T4/T6/T7/T8 for shared ref parsing/resolution and ambiguity errors, or expand T4 to explicitly own it before command implementation.
+- Change all command specs to require `--json`, `--raw`, and `--debug` consistently, or list deliberate exceptions with reasons. Remove `--json?` ambiguity from PRD lines 19-20.
+- Add an early “API contract” subtask under T2 defining JSON envelopes, error codes, exit codes, debug redaction shape, and normalized output schemas before handlers are built.
+- Add runtime/package decisions to T1: package manager, Node/Bun target, module format, bin build/run strategy, and minimum supported version.
+- Add token persistence hardening to T3: temp config dir support for tests, file permissions, atomic writes, XDG behavior, and token redaction rules.
+- Update T9/README work to separate v1 commands from later mutation commands so implementers do not accidentally scope in page/database mutations.
